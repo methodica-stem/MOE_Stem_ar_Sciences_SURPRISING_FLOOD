@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DEV — free navigation (AR) — flood</title>
+<link rel="icon" href="data:,">
+<!-- Development page only. Never part of the upload package.
+     Talks to the lomda through postMessage only, so it works when opened
+     straight from the folder (file://) as well as from a local server.
+     Side list: every screen with its number, Hebrew title and type; click to jump.
+     Keys: Ctrl+← next, Ctrl+→ back, "/" search, B toggles the list. -->
+<style>
+  :root { --side: 300px; }
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: 'Assistant', Arial, sans-serif; }
+  #bar {
+    position: fixed; top: 0; right: 0; left: 0; height: 44px; z-index: 10;
+    display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    background: #222; color: #fff; font-size: 14px;
+  }
+  #bar button, #bar select, #bar input[type=text], #bar input[type=number] {
+    background: #3a3a3a; color: #fff; border: 1px solid #666; border-radius: 4px; padding: 4px 9px; font: inherit;
+  }
+  #bar button:hover { background: #4a4a4a; }
+  #bar .sp { flex: 1; }
+  #bar > * { flex: 0 0 auto; white-space: nowrap; }
+  #bar select { max-width: 220px; }
+  #bar input[type=number] { width: 56px; }
+  #info { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto !important; }
+  #bridge { font-weight: 700; padding: 3px 10px; border-radius: 4px; background: #555; }
+  #bridge.ok { background: #1f7a35; }
+  #bridge.bad { background: #a12a2a; }
+  #wrap { position: absolute; top: 44px; left: 0; right: var(--side); bottom: 0; }
+  body.noside { --side: 0px; }
+  body.noside #side { display: none; }
+  #frame { width: 100%; height: 100%; border: 0; background: #000; display: block; }
+  label { display: inline-flex; align-items: center; gap: 5px; }
+
+  #side {
+    position: absolute; top: 44px; right: 0; bottom: 0; width: var(--side);
+    background: #1b1b1b; color: #ddd; border-left: 1px solid #333;
+    display: flex; flex-direction: column; direction: rtl;
+  }
+  #q { margin: 8px; padding: 6px 9px; background: #2c2c2c; color: #fff; border: 1px solid #555; border-radius: 4px; font: inherit; font-size: 14px; direction: rtl; }
+  #chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px; }
+  .chip { cursor: pointer; font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid #555; background: #262626; color: #ccc; user-select: none; }
+  .chip.on { background: #fff; color: #111; border-color: #fff; }
+  #list { flex: 1; overflow-y: auto; padding: 0 0 12px; }
+  .row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer;
+    border-bottom: 1px solid #262626; border-right: 4px solid transparent; font-size: 14px;
+  }
+  .row:hover { background: #262626; }
+  .row.cur { background: #2b3a55; color: #fff; }
+  .row .n { flex: 0 0 26px; text-align: center; font-weight: 700; color: #9ab; font-size: 13px; }
+  .row .t { flex: 1; line-height: 1.25; }
+  .row .t small { display: block; color: #777; font-size: 11px; direction: ltr; text-align: right; }
+  .row .tag { flex: 0 0 auto; font-size: 10px; padding: 1px 6px; border-radius: 8px; color: #111; direction: ltr; }
+  .row.hide { display: none; }
+  .ty-opening { border-right-color: #e0b341; } .ty-opening .tag { background: #e0b341; }
+  .ty-explain { border-right-color: #6fa8dc; } .ty-explain .tag { background: #6fa8dc; }
+  .ty-video { border-right-color: #c47be0; } .ty-video .tag { background: #c47be0; }
+  .ty-question { border-right-color: #6cc788; } .ty-question .tag { background: #6cc788; }
+  .ty-applet { border-right-color: #ee8f5a; } .ty-applet .tag { background: #ee8f5a; }
+  .ty-finish { border-right-color: #e06b6b; } .ty-finish .tag { background: #e06b6b; }
+  .row.cur { border-right-color: #fff; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <strong>DEV AR</strong>
+  <button id="toggle" title="show / hide the screen list (B)">☰</button>
+  <button id="prev" title="back (Ctrl+→)">back</button>
+  <select id="pick"></select>
+  <button id="next" title="next (Ctrl+←)">next</button>
+  <input type="number" id="jump" min="1" placeholder="#" title="type a screen number, Enter to jump">
+  <button id="reload" title="reload the lomda and come back to this screen">reload</button>
+  <span id="bridge">waiting for the bridge…</span>
+  <span class="sp"></span>
+  <span id="info"></span>
+</div>
+<div id="wrap">
+  <iframe id="frame" src="index.html"></iframe>
+</div>
+<div id="side">
+  <input id="q" type="search" placeholder="חיפוש: מספר, שם או סוג  ( / )">
+  <div id="chips"></div>
+  <div id="list"></div>
+</div>
+<script>
+  'use strict';
+  /* Hebrew titles from the XLIFF screen-title notes (embedded: fetch() is blocked on file://). */
+  const TITLES = {
+    1: 'פתיחה',
+    2: 'סרטון פתיחה – הטיול נדחה',
+    3: 'המטאורולוגי וגרף מגמות',
+    4: 'ישומון – גרף עוצמת הגשם',
+    5: 'שאלה 1 – מגמת עוצמת הגשם',
+    6: 'סרטון – המורה מציגה מודל תרשים',
+    7: 'תרשים: התחממות וגשם',
+    8: 'שאלה 2 – הסבר לגשם חזק',
+    9: 'השערות התלמידים',
+    10: 'סרטון – הגיע הזמן לבדוק',
+    11: 'גורמים אפשריים – בחירת השערה ראשונה',
+    12: 'הדמיה – סוגי קרקע וחלחול',
+    13: 'שאלה 3 – מסקנה מניסוי הקרקע',
+    14: 'גורמים אפשריים – ההשערה השנייה',
+    15: 'נחלי המדבר – תמונות',
+    16: 'מעבר להדמיית הערוצים',
+    17: 'הדמיה – שלושה ערוצי נחל',
+    18: 'שאלה 4 – רוחב הנחל ומהירות הזרימה',
+    19: 'גורמים אפשריים – שתי ההשערות נבדקו',
+    20: 'סרטון – מסלול המים והטאבלטים',
+    21: 'הדמיה – שילוב שלושת הגורמים',
+    22: 'שאלה 5 – שילוב הגורמים (השלמת מילים)',
+    23: 'סרטון – כך עובדים מדענים',
+    24: 'שאלה 6 – סדר שלבי החקר',
+    25: 'שאלה 7 – מדוע משתמשים במודלים',
+    26: 'שאלה 8 – מדוע חשוב היה להתנסות',
+    27: 'סיום',
+    28: 'חזרה למודל'
+  };
+  const frame = document.getElementById('frame');
+  const pick = document.getElementById('pick');
+  const bridge = document.getElementById('bridge');
+  const info = document.getElementById('info');
+  const list = document.getElementById('list');
+  const chips = document.getElementById('chips');
+  const q = document.getElementById('q');
+  const jump = document.getElementById('jump');
+  let total = 0, current = 1, gotReady = false, typeFilter = '';
+
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+  current = parseInt(store('devScreen'), 10) || 1;
+  if (store('devSide') === '0') document.body.classList.add('noside');
+
+  function send(n) {
+    if (!total) return;
+    n = Math.max(1, Math.min(total, n));
+    frame.contentWindow.postMessage({ type: 'DEV_GOTO', screen: n }, '*');
+  }
+
+  function buildList(screens) {
+    list.innerHTML = '';
+    const types = [];
+    screens.forEach(function (s) {
+      if (s.type && types.indexOf(s.type) < 0) types.push(s.type);
+      const r = document.createElement('div');
+      r.className = 'row ty-' + (s.type || 'explain');
+      r.dataset.n = s.n;
+      r.dataset.search = (s.n + ' ' + (TITLES[s.n] || '') + ' ' + s.sid + ' ' + s.type).toLowerCase();
+      r.dataset.type = s.type || '';
+      r.innerHTML = '<span class="n"></span><span class="t"></span><span class="tag"></span>';
+      r.querySelector('.n').textContent = s.n;
+      const t = r.querySelector('.t');
+      t.textContent = TITLES[s.n] || s.sid;
+      const sm = document.createElement('small'); sm.textContent = s.sid; t.appendChild(sm);
+      r.querySelector('.tag').textContent = s.type || '?';
+      r.addEventListener('click', function () { send(s.n); });
+      list.appendChild(r);
+    });
+    chips.innerHTML = '';
+    ['all'].concat(types).forEach(function (ty) {
+      const c = document.createElement('span');
+      c.className = 'chip' + (ty === 'all' ? ' on' : '');
+      c.textContent = ty;
+      c.addEventListener('click', function () {
+        typeFilter = ty === 'all' ? '' : ty;
+        Array.prototype.forEach.call(chips.children, function (x) { x.classList.toggle('on', x === c); });
+        applyFilter();
+      });
+      chips.appendChild(c);
+    });
+  }
+  function applyFilter() {
+    const term = q.value.trim().toLowerCase();
+    Array.prototype.forEach.call(list.children, function (r) {
+      const ok = (!typeFilter || r.dataset.type === typeFilter) && (!term || r.dataset.search.indexOf(term) >= 0);
+      r.classList.toggle('hide', !ok);
+    });
+  }
+  function markCurrent() {
+    Array.prototype.forEach.call(list.children, function (r) {
+      const on = +r.dataset.n === current;
+      r.classList.toggle('cur', on);
+      if (on) r.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  window.addEventListener('message', function (e) {
+    const d = e.data || {};
+    if (d.type === 'DEV_READY') {
+      const first = !gotReady;
+      gotReady = true;
+      total = d.total;
+      const screens = d.screens || [];
+      // The QA system counts screens the same way: N sections, numbered 1..N.
+      const nums = screens.map(function (s) { return s.n; });
+      const contiguous = nums.length === total && nums.every(function (n, i) { return n === i + 1; });
+      bridge.textContent = total + ' (1…' + total + ') ' + (contiguous ? '✔ הגשר עובד' : '✘ screen numbering is broken');
+      bridge.className = contiguous ? 'ok' : 'bad';
+      jump.max = total;
+      if (first) {
+        pick.innerHTML = '';
+        screens.forEach(function (s) {
+          const o = document.createElement('option');
+          o.value = s.n;
+          o.textContent = s.n + ' — ' + (TITLES[s.n] || s.sid);
+          pick.appendChild(o);
+        });
+        buildList(screens);
+        send(current);   // answering also tells the lomda the handshake worked
+      }
+    }
+    if (d.type === 'LOMDA_SCREEN_CHANGED') {
+      current = d.screen;
+      pick.value = current;
+      store('devScreen', current);
+      info.textContent = 'screen ' + current + (total ? ' / ' + total : '');
+      markCurrent();
+    }
+    if (d.type === 'LOMDA_COMPLETE') info.textContent = 'finished — grade sent: ' + d.score;
+  });
+  setTimeout(function () {
+    if (!gotReady) { bridge.textContent = '✘ no bridge (DEV_READY never arrived)'; bridge.className = 'bad'; }
+  }, 9000);
+
+  pick.addEventListener('change', function () { send(parseInt(pick.value, 10)); });
+  document.getElementById('prev').addEventListener('click', function () { send(current - 1); });
+  document.getElementById('next').addEventListener('click', function () { send(current + 1); });
+  document.getElementById('reload').addEventListener('click', function () {
+    gotReady = false; total = 0; bridge.textContent = 'waiting for the bridge…'; bridge.className = '';
+    frame.contentWindow.location.reload();
+  });
+  document.getElementById('toggle').addEventListener('click', toggleSide);
+  function toggleSide() {
+    document.body.classList.toggle('noside');
+    store('devSide', document.body.classList.contains('noside') ? '0' : '1');
+  }
+  jump.addEventListener('keydown', function (e) { if (e.key === 'Enter') { send(parseInt(jump.value, 10) || 1); jump.blur(); } });
+  q.addEventListener('input', applyFilter);
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {   // jump to the first visible match
+      const r = list.querySelector('.row:not(.hide)');
+      if (r) send(+r.dataset.n);
+    }
+    if (e.key === 'Escape') { q.value = ''; applyFilter(); q.blur(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey && e.key === 'ArrowLeft') send(current + 1);
+    if (e.ctrlKey && e.key === 'ArrowRight') send(current - 1);
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || '');
+    if (!typing && e.key === '/') { e.preventDefault(); q.focus(); q.select(); }
+    if (!typing && (e.key === 'b' || e.key === 'B')) toggleSide();
+  });
+
+</script>
+</body>
+</html>

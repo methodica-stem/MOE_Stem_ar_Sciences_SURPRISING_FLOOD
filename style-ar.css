@@ -95,6 +95,7 @@ p, .q-body, .fb-body p { text-wrap: pretty; }
 /* ── Screen 3 ── the tip is drawn in CSS, so it can be as large as the text needs */
 [data-sid="trend-explain"] .trend-text p { text-wrap: balance; }
 [data-sid="trend-explain"] .term-tip { width: 1040px; height: 262px; font-size: 35px; line-height: 44px; left: 240px; top: -70px; padding: 40px 52px 0 52px; }
+[data-sid="trend-explain"] .term-tip { white-space: normal; }
 [data-sid="trend-explain"] .term-tip::before { background: #fff; border-radius: 30px; }
 [data-sid="trend-explain"] .term-tip::after { content: ''; position: absolute; left: 500px; bottom: -22px; z-index: -1; border: 24px solid transparent; border-bottom: 0; border-top: 22px solid #fff; }
 

@@ -1,5 +1,3 @@
-workspace/he-source/
-workspace/STEM-Flood-AR/
-workspace/STEM-Flood-AR_REVIEW/
-workspace/qa/
+.DS_Store
+Thumbs.db
 __pycache__/
